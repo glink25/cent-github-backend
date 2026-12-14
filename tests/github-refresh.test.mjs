@@ -11,6 +11,17 @@ test("legacy refresh request and GitHub error mapping", async t => {
     const file = join(dir, "worker.mjs");
     execFileSync("node_modules/.bin/esbuild", ["src/index.ts", "--bundle", "--platform=node", "--format=esm", "--outfile=" + file]);
     const { default: app } = await import(file);
+    await t.test("authorize accepts Cent origins and rejects lookalike hosts", async () => {
+        for (const origin of ["https://precent.linkai.work", "https://cent.linkai.work"]) {
+            for (const suffix of ["", "/path", ".example.org", "@example.org"]) {
+                const target = encodeURIComponent(origin + suffix);
+                const response = await app.request("/api/github-oauth/authorize?redirect_uri=" + target,
+                    { headers: { Origin: origin } }, { GITHUB_CLIENT_ID: "id", ENCRYPTION_SECRETS: "test-only" });
+                assert.equal(response.status, suffix === "" || suffix === "/path" ? 302 : 400);
+                assert.equal(response.headers.get("access-control-allow-origin"), origin);
+            }
+        }
+    });
     const bundle = { access_token:"new", refresh_token:"rotated", expires_in:28800, refresh_token_expires_in:15897600 };
     let requests = 0;
     for (const [status, data, expected, code] of [

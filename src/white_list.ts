@@ -6,6 +6,7 @@ export default [
 	"https://glink25.github.io",
 	"https://oncent.github.io",
 	"https://cent.linkai.work",
+	"https://precent.linkai.work",
 	"https://cent.link-ai.workers.dev",
 	"dailycent://",
 	"dailycent-auth://",

@@ -123,7 +123,16 @@ const GITHUB_APP_SLUG = "cent-accounting";
 const INVALID_REDIRECT_MSG =
 	"redirect url not valid, see https://github.com/glink25/github-login?tab=readme-ov-file#%E5%A6%82%E4%BD%95%E4%BD%BF%E7%94%A8";
 const isValidRedirect = (url: string) => {
-	return white_list.some((v) => url.startsWith(v));
+	try {
+		const target = new URL(url);
+		if (target.protocol === "https:" || target.protocol === "http:") {
+			return white_list.includes(target.origin) && !target.username && !target.password;
+		}
+		// Native callback schemes have no URL origin.
+		return white_list.some((entry) => entry.endsWith("://") && url.startsWith(entry));
+	} catch {
+		return false;
+	}
 };
 
 /**
