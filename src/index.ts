@@ -227,8 +227,7 @@ app.get("/api/github-oauth/authorized", async (c) => {
 	);
 
 	if (!tokenResponse.ok) {
-		const errorBody = await tokenResponse.text();
-		console.error("Failed to get access token:", errorBody);
+		console.error("Failed to get access token:", tokenResponse.status);
 		throw new HTTPException(500, {
 			message: "Failed to exchange code for access token.",
 		});
@@ -240,7 +239,7 @@ app.get("/api/github-oauth/authorized", async (c) => {
 	};
 
 	if (tokenData.error || !tokenData.access_token) {
-		console.error("Error in token response from GitHub:", tokenData);
+		console.error("GitHub authorization failed");
 		throw new HTTPException(400, {
 			message: `GitHub returned an error: ${tokenData.error}`,
 		});
@@ -313,42 +312,47 @@ app.post("/api/github-oauth/refresh-token", async (c) => {
 			message: "invalid refresh token.",
 		});
 	}
-	const tokenResponse = await fetch(
-		"https://github.com/login/oauth/access_token",
-		{
-			method: "POST",
-			headers: {
-				"Content-Type": "application/json",
-				Accept: "application/json",
+	c.header("Cache-Control", "no-store");
+	const unavailable = (error = "upstream_error") =>
+		c.json({ code: "refresh_unavailable", error, message: "Failed to exchange code for access token." }, 502);
+	try {
+		const tokenResponse = await fetch(
+			"https://github.com/login/oauth/access_token",
+			{
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					Accept: "application/json",
+				},
+				body: JSON.stringify({
+					client_id: c.env.GITHUB_CLIENT_ID,
+					client_secret: c.env.GITHUB_CLIENT_SECRET,
+					grant_type: "refresh_token",
+					refresh_token: refreshToken,
+				}),
 			},
-			body: JSON.stringify({
-				client_id: c.env.GITHUB_CLIENT_ID,
-				client_secret: c.env.GITHUB_CLIENT_SECRET,
-				grant_type: "refresh_token",
-				refresh_token: refreshToken,
-			}),
-		},
-	);
-	if (!tokenResponse.ok) {
-		const errorBody = await tokenResponse.text();
-		console.error("Failed to get access token:", errorBody);
-		throw new HTTPException(500, {
-			message: "Failed to exchange code for access token.",
-		});
+		);
+		const tokenData = await tokenResponse.json() as {
+			access_token?: string;
+			refresh_token?: string;
+			expires_in?: number;
+			error?: string;
+		};
+		const error = tokenData.error;
+		if ([200, 400, 401].includes(tokenResponse.status) && error === "bad_refresh_token") {
+			return c.json({
+				code: "refresh_token_invalid", error,
+				message: "GitHub returned an error: bad_refresh_token",
+			}, 400);
+		}
+		if (!tokenResponse.ok || error || !tokenData.access_token || !tokenData.refresh_token ||
+			!tokenData.expires_in || tokenData.expires_in <= 0) {
+			return unavailable(typeof error === "string" && /^[a-z_]{1,64}$/.test(error) ? error : undefined);
+		}
+		return c.json(tokenData);
+	} catch {
+		return unavailable();
 	}
-
-	const tokenData = (await tokenResponse.json()) as {
-		access_token?: string;
-		error?: string;
-	};
-
-	if (tokenData.error || !tokenData.access_token) {
-		console.error("Error in token response from GitHub:", tokenData);
-		throw new HTTPException(400, {
-			message: `GitHub returned an error: ${tokenData.error}`,
-		});
-	}
-	return c.json(tokenData);
 });
 
 // 2. gitee 授权相关
